@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>المتجر</title>
+<style>
+:root{--bg:#081816;--card:#0f2825;--line:#1c3d39;--txt:#e8f5f1;--mut:#8fb0aa;--pri:#2ec48d;--acc:#2ec48d}
+*{box-sizing:border-box;font-family:Tajawal,Cairo,system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--txt);padding-bottom:90px}
+header{padding:22px 16px 14px;text-align:center;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:24px}
+.tag{color:var(--mut);margin-top:6px;font-size:14px}
+.cats{display:flex;gap:8px;overflow-x:auto;padding:12px 16px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--txt);padding:7px 14px;border-radius:99px;white-space:nowrap;cursor:pointer;font-size:14px}
+.chip.on{background:var(--acc);color:#04201a;border-color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;padding:0 16px}
+.p{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.p img{width:100%;aspect-ratio:1;object-fit:cover;background:#0b1f1d}
+.p .b{padding:10px;display:flex;flex-direction:column;gap:6px;flex:1}
+.p .n{font-weight:700;font-size:15px}
+.p .d{color:var(--mut);font-size:12px}
+.p .pr{color:var(--acc);font-weight:800}
+button{font:inherit;cursor:pointer}
+.add{margin-top:auto;border:0;background:var(--acc);color:#04201a;border-radius:10px;padding:8px;font-weight:700}
+.add[disabled]{background:#2a3f3c;color:var(--mut);cursor:not-allowed}
+.bar{position:fixed;bottom:0;inset-inline:0;padding:12px 16px;background:#0b201d;border-top:1px solid var(--line)}
+.bar button{width:100%;padding:13px;border:0;border-radius:12px;background:var(--acc);color:#04201a;font-weight:800;font-size:16px}
+dialog{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:16px;width:min(94vw,460px);padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+input,textarea{width:100%;margin:6px 0;padding:11px;border-radius:10px;border:1px solid var(--line);background:#0b1f1d;color:var(--txt)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.q button{width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:#0b1f1d;color:var(--txt)}
+.q span{display:inline-block;min-width:26px;text-align:center}
+.err{color:#fb7185;font-size:13px;min-height:18px}
+.ok{text-align:center;padding:20px 0}
+.empty{color:var(--mut);text-align:center;padding:40px 16px}
+</style>
+</head>
+<body>
+<header><h1 id="name">…</h1><div class="tag" id="tag"></div></header>
+<div class="cats" id="cats"></div>
+<div class="grid" id="grid"></div>
+<div class="empty" id="empty" hidden>لا توجد منتجات حالياً</div>
+<div class="bar" id="bar" hidden><button id="open"></button></div>
+
+<dialog id="dlg">
+  <h3 style="margin-top:0">سلة المشتريات</h3>
+  <div id="lines"></div>
+  <div class="row"><b>الإجمالي</b><b id="total"></b></div>
+  <input id="cn" placeholder="الاسم" maxlength="200">
+  <input id="cp" placeholder="رقم الهاتف" inputmode="tel" maxlength="40">
+  <input id="ca" placeholder="العنوان" maxlength="300">
+  <textarea id="cm" placeholder="ملاحظات (اختياري)" rows="2" maxlength="500"></textarea>
+  <div class="err" id="err"></div>
+  <div style="display:flex;gap:8px"><button class="add" id="send" style="flex:1;padding:12px">إرسال الطلب</button>
+  <button class="chip" id="close">إغلاق</button></div>
+</dialog>
+
+<script>
+(function(){
+  var mid = location.pathname.split('/').filter(Boolean).pop();
+  var api = '/api/public/shop/' + encodeURIComponent(mid);
+  var $ = function(id){return document.getElementById(id)};
+  var S = null, P = [], cart = {}, cat = null;
+
+  function money(v){
+    var d = S ? S.currencyDecimals : 2;
+    return Number(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}) + ' ' + (S ? S.currencySymbol : '');
+  }
+  function el(tag, cls, text){
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function safeImg(u){ return /^https?:\/\//i.test(u || '') ? u : ''; }
+
+  function render(){
+    var cats = $('cats'); cats.replaceChildren();
+    var names = S.categories.slice();
+    P.forEach(function(p){ if (p.category && names.indexOf(p.category) < 0) names.push(p.category); });
+    [null].concat(names).forEach(function(c){
+      var b = el('button', 'chip' + (cat === c ? ' on' : ''), c === null ? 'الكل' : c);
+      b.onclick = function(){ cat = c; render(); };
+      cats.appendChild(b);
+    });
+    var grid = $('grid'); grid.replaceChildren();
+    var list = P.filter(function(p){ return cat === null || p.category === cat; });
+    $('empty').hidden = list.length > 0;
+    list.forEach(function(p){
+      var c = el('div', 'p');
+      var u = safeImg(p.imageUrl);
+      if (u) { var i = el('img'); i.src = u; i.alt = ''; i.loading = 'lazy'; i.referrerPolicy = 'no-referrer'; c.appendChild(i); }
+      var b = el('div', 'b');
+      b.appendChild(el('div', 'n', p.name));
+      if (p.attr1) b.appendChild(el('div', 'd', S.attr1Label + ': ' + p.attr1));
+      if (p.attr2) b.appendChild(el('div', 'd', S.attr2Label + ': ' + p.attr2));
+      b.appendChild(el('div', 'pr', money(p.price)));
+      var a = el('button', 'add', p.inStock ? 'أضف للسلة' : 'نفدت الكمية');
+      a.disabled = !p.inStock;
+      a.onclick = function(){ cart[p.id] = (cart[p.id] || 0) + 1; bar(); };
+      b.appendChild(a); c.appendChild(b); grid.appendChild(c);
+    });
+    bar();
+  }
+  function count(){ return Object.keys(cart).reduce(function(s,k){return s + cart[k]}, 0); }
+  function total(){ return P.reduce(function(s,p){ return s + (cart[p.id] || 0) * p.price }, 0); }
+  function bar(){
+    var n = count();
+    $('bar').hidden = n === 0;
+    $('open').textContent = 'عرض السلة (' + n + ') — ' + money(total());
+  }
+  function lines(){
+    var box = $('lines'); box.replaceChildren();
+    P.filter(function(p){ return cart[p.id]; }).forEach(function(p){
+      var r = el('div', 'row');
+      r.appendChild(el('span', null, p.name));
+      var q = el('span', 'q');
+      var m = el('button', null, '−'), n = el('span', null, String(cart[p.id])), a = el('button', null, '+');
+      m.onclick = function(){ cart[p.id]--; if (!cart[p.id]) delete cart[p.id]; lines(); bar(); if (!count()) $('dlg').close(); };
+      a.onclick = function(){ cart[p.id]++; lines(); bar(); };
+      q.appendChild(m); q.appendChild(n); q.appendChild(a); r.appendChild(q);
+      r.appendChild(el('span', null, money(p.price * cart[p.id])));
+      box.appendChild(r);
+    });
+    $('total').textContent = money(total());
+  }
+  $('open').onclick = function(){ $('err').textContent = ''; lines(); $('dlg').showModal(); };
+  $('close').onclick = function(){ $('dlg').close(); };
+  $('send').onclick = function(){
+    var btn = $('send'); $('err').textContent = '';
+    var items = Object.keys(cart).map(function(k){ return {productId: Number(k), qty: cart[k]} });
+    btn.disabled = true;
+    fetch(api + '/orders', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+      customerName: $('cn').value, customerPhone: $('cp').value, customerAddress: $('ca').value, notes: $('cm').value, items: items
+    })}).then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j} }) }).then(function(x){
+      if (!x.ok) { $('err').textContent = x.j.detail || 'تعذّر إرسال الطلب'; return; }
+      cart = {}; bar();
+      var d = $('dlg'); d.replaceChildren();
+      var o = el('div', 'ok'); o.appendChild(el('h3', null, 'تم استلام طلبك ✓'));
+      o.appendChild(el('div', 'd', 'رقم الطلب: ' + x.j.orderId));
+      var c = el('button', 'add', 'حسناً'); c.style.padding = '10px 24px'; c.onclick = function(){ location.reload(); };
+      o.appendChild(c); d.appendChild(o);
+    }).catch(function(){ $('err').textContent = 'تعذّر الاتصال بالخادم'; }).finally(function(){ btn.disabled = false; });
+  };
+
+  fetch(api).then(function(r){ if (!r.ok) throw 0; return r.json(); }).then(function(d){
+    S = d.shop; P = d.products;
+    document.title = S.shopName;
+    $('name').textContent = S.shopName;
+    $('tag').textContent = S.tagline || '';
+    document.documentElement.style.setProperty('--acc', /^#[0-9a-f]{6}$/i.test(S.accent) ? S.accent : '#2ec48d');
+    render();
+  }).catch(function(){ $('name').textContent = 'المتجر غير موجود'; });
+})();
+</script>
+</body>
+</html>
